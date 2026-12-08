@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>声域チェッカー</title>
+<style>
+  :root { --fg:#1d1d1f; --sub:#6e6e73; --bg:#f5f5f7; --card:#fff; --accent:#0071e3; --ok:#1a7f37; --warn:#b35900; --line:#d2d2d7; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color:var(--fg); background:var(--bg); line-height:1.6; }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 19px; margin: 0 0 12px; }
+  .lead { color: var(--sub); margin: 0 0 20px; }
+  section { background: var(--card); border-radius: 16px; padding: 20px; margin-bottom: 16px; }
+  button { font: inherit; border: 0; border-radius: 999px; padding: 10px 22px; background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: #e8e8ed; color: var(--fg); }
+  button.small { padding: 4px 12px; font-size: 13px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .rec { background: #d70015; }
+  .now { display:flex; align-items: baseline; gap: 12px; margin: 16px 0 4px; min-height: 56px; }
+  .now .note { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .now .sub { color: var(--sub); }
+  .hint { color: var(--sub); font-size: 14px; }
+  .err { color: #d70015; }
+  .stats { display:grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+  .stat { background: var(--bg); border-radius: 12px; padding: 10px; text-align:center; }
+  .stat b { display:block; font-size: 20px; }
+  .stat span { font-size: 12px; color: var(--sub); }
+  .bar { position: relative; height: 34px; background: var(--bg); border-radius: 8px; margin: 12px 0 4px; }
+  .bar .full { position:absolute; top:8px; height:18px; background:#c7dcf7; border-radius: 4px; }
+  .bar .comfort { position:absolute; top:8px; height:18px; background:var(--accent); border-radius: 4px; }
+  .scale { position: relative; height: 18px; font-size: 11px; color: var(--sub); }
+  .scale span { position:absolute; transform: translateX(-50%); }
+  form.song { display:grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 8px; align-items: end; }
+  form.song label { font-size: 12px; color: var(--sub); display:flex; flex-direction: column; }
+  input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; width: 100%; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--sub); font-size: 12px; }
+  .good { color: var(--ok); font-weight: 600; }
+  .meh { color: var(--warn); font-weight: 600; }
+  .cat { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 10px; }
+  .cat.hit { border-color: var(--accent); background: #f0f6ff; }
+  .cat h3 { font-size: 15px; margin: 0 0 4px; }
+  .cat ul { margin: 4px 0; padding-left: 20px; }
+  .tag { display:inline-block; font-size: 11px; background: var(--accent); color:#fff; border-radius: 999px; padding: 0 8px; margin-left: 6px; vertical-align: middle; }
+  a { color: var(--accent); }
+  @media (max-width: 560px) { form.song { grid-template-columns: 1fr 1fr; } form.song label:first-child { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>声域チェッカー</h1>
+  <p class="lead">歌声を録音して音程だけを測り、あなたに合う音域とキーを調べます。録音はこの端末の中だけで処理され、どこにも送信されません。</p>
+
+  <section>
+    <h2>1. 声を録音する</h2>
+    <p class="hint">「あー」やハミングで、無理のない低い音から高い音までゆっくり出してください(20〜30秒ほど)。好きな曲を歌ってもOKです。</p>
+    <button id="recBtn">録音開始</button>
+    <div class="now"><span class="note" id="nowNote">—</span><span class="sub" id="nowSub"></span></div>
+    <div class="hint" id="count">検出した音: 0</div>
+    <p class="err" id="recErr" hidden></p>
+  </section>
+
+  <section id="resultSec" hidden>
+    <h2>2. あなたの音域</h2>
+    <div class="stats">
+      <div class="stat"><span>最低音</span><b id="rLow"></b><span id="rLowI"></span></div>
+      <div class="stat"><span>楽に出せる音域</span><b id="rComfort"></b><span id="rComfortI"></span></div>
+      <div class="stat"><span>最高音</span><b id="rHigh"></b><span id="rHighI"></span></div>
+    </div>
+    <div class="bar" id="bar"><div class="full" id="barFull"></div><div class="comfort" id="barComfort"></div></div>
+    <div class="scale" id="scale"></div>
+    <p id="summary"></p>
+    <p class="hint">濃い青が楽に出せる音域、薄い青が出せた音域です。最低音・最高音は一瞬の誤検出を避けるため、端の2%を除いています。結果はこの端末に保存されます。</p>
+  </section>
+
+  <section id="songSec" hidden>
+    <h2>3. 歌いたい曲のキーを調べる</h2>
+    <p class="hint">曲の最低音・最高音を入れると、何キー上げ下げすれば楽な音域に収まるかを出します。曲の音域は、カラオケ機種の音程バーや音域を載せているサイトで確認してください。「hiA」「mid2G#」のようなカラオケ式表記と「A4」のような国際式表記のどちらでも入力できます。</p>
+    <form class="song" id="songForm">
+      <label>曲名<input id="sName" required maxlength="60" placeholder="例: 好きな曲"></label>
+      <label>最低音<input id="sLow" required placeholder="mid1C"></label>
+      <label>最高音<input id="sHigh" required placeholder="hiA"></label>
+      <button type="submit">追加</button>
+    </form>
+    <p class="err" id="songErr" hidden></p>
+    <table id="songTable" hidden>
+      <thead><tr><th>曲名</th><th>曲の音域</th><th>おすすめキー</th><th></th></tr></thead>
+      <tbody id="songBody"></tbody>
+    </table>
+  </section>
+
+  <section id="refSec" hidden>
+    <h2>4. 参考:タイプ別のおすすめ曲</h2>
+    <p class="hint">記事で紹介されている曲を、タイプ別に載せています。曲ごとの正確な音域は確認できていないので、あくまで参考です。気になる曲は上の欄に音域を入れて確かめてください。あなたの結果に近いタイプには「目安」の印が付きます。</p>
+    <div id="refList"></div>
+  </section>
+</main>
+
+<script src="range.js"></script>
+<script>
+(function () {
+  const R = window.VocalRange;
+  const $ = (id) => document.getElementById(id);
+  const STORE_RESULT = 'vocalRange.result';
+  const STORE_SONGS = 'vocalRange.songs';
+  const SCALE_MIN = 36, SCALE_MAX = 84; // C2〜C6
+
+  // 記事で紹介されていた曲(音名データなし)。出典を必ず併記する。
+  const REFERENCE = [
+    { id: 'low', title: '低めの声でも歌いやすい曲', note: '女性向けの記事での紹介です。',
+      songs: ['小さな恋のうた / MONGOL800', '女々しくて / ゴールデンボンバー', '裸の心 / あいみょん'],
+      src: 'https://utaten.com/karaoke/karaoke-woman-who-is-easy-to-sing/' },
+    { id: 'narrow', title: '音域が狭めで歌いやすい曲', note: '',
+      songs: ['ハレンチ / ちゃんみな', 'Heaven / Rei'],
+      src: 'https://www.ragnet.co.jp/narrow-range-songs/5' },
+    { id: 'high', title: '高音が出る人向けの曲', note: 'サビで高音が続く曲です。',
+      songs: ['紅蓮華 / LiSA'],
+      src: 'https://utaten.com/karaoke/high-key-songs/' },
+  ];
+
+  const fmt = (m) => R.midiToKaraoke(m);
+  const fmtI = (m) => R.midiToName(m);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function load(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch (e) { return fallback; } }
+  function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
+
+  let result = load(STORE_RESULT, null);
+  let songs = load(STORE_SONGS, []);
+
+  // ---- 録音 ----
+  let ctx = null, stream = null, timer = null, samples = [], prev = null;
+  $('recBtn').addEventListener('click', () => (timer ? stop() : start()));
+
+  async function start() {
+    $('recErr').hidden = true;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return showRecErr('このブラウザではマイクが使えません。https のページか、パソコンなら localhost で開いてください。');
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    } catch (e) {
+      return showRecErr('マイクを使えませんでした。ブラウザのマイク許可を確認してください。(' + e.name + ')');
+    }
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    const an = ctx.createAnalyser();
+    an.fftSize = 4096;
+    src.connect(an);
+    const buf = new Float32Array(an.fftSize);
+    samples = []; prev = null;
+    timer = setInterval(() => {
+      an.getFloatTimeDomainData(buf);
+      const f = R.rms(buf) > 0.01 ? R.yin(buf, ctx.sampleRate) : null;
+      if (!f) { prev = null; $('nowNote').textContent = '—'; $('nowSub').textContent = ''; return; }
+      const m = R.freqToMidi(f);
+      // 直前のフレームと1.5半音以内のときだけ採用(オクターブ誤検出などの瞬間的な外れを除く)
+      if (prev !== null && Math.abs(m - prev) < 1.5) samples.push(m);
+      prev = m;
+      $('nowNote').textContent = fmt(m);
+      $('nowSub').textContent = fmtI(m) + ' / ' + Math.round(f) + ' Hz';
+      $('count').textContent = '検出した音: ' + samples.length;
+    }, 50);
+    $('recBtn').textContent = '録音停止';
+    $('recBtn').classList.add('rec');
+  }
+
+  function stop() {
+    clearInterval(timer); timer = null;
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    if (ctx) ctx.close();
+    $('recBtn').textContent = 'もう一度録音';
+    $('recBtn').classList.remove('rec');
+    $('nowNote').textContent = '—'; $('nowSub').textContent = '';
+    const r = R.analyzeRange(samples);
+    if (!r) return showRecErr('声が十分に検出できませんでした。もう少し長く、はっきり声を出してみてください。');
+    result = r;
+    save(STORE_RESULT, result);
+    render();
+  }
+
+  function showRecErr(msg) { $('recErr').textContent = msg; $('recErr').hidden = false; }
+
+  // ---- 曲の登録 ----
+  $('songForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = $('sName').value.trim();
+    const lo = R.parseNote($('sLow').value), hi = R.parseNote($('sHigh').value);
+    if (!name || lo === null || hi === null) {
+      $('songErr').textContent = '音名を読み取れませんでした。「hiA」「mid2G#」「A4」「Bb3」のように入力してください。';
+      $('songErr').hidden = false;
+      return;
+    }
+    $('songErr').hidden = true;
+    songs.push({ name, low: Math.min(lo, hi), high: Math.max(lo, hi) });
+    save(STORE_SONGS, songs);
+    $('songForm').reset();
+    renderSongs();
+  });
+
+  $('songBody').addEventListener('click', (e) => {
+    const i = e.target.dataset && e.target.dataset.del;
+    if (i === undefined) return;
+    songs.splice(Number(i), 1);
+    save(STORE_SONGS, songs);
+    renderSongs();
+  });
+
+  function keyText(k) {
+    if (k.over === 0) return k.shift === 0
+      ? '<span class="good">原曲キーでOK</span>'
+      : '<span class="good">' + (k.shift > 0 ? '+' : '') + k.shift + ' で楽に歌える</span>';
+    return '<span class="meh">' + (k.shift > 0 ? '+' : '') + k.shift + ' が最適</span><br><span class="hint">それでも楽な音域から ' + k.over + ' 半音はみ出します</span>';
+  }
+
+  function renderSongs() {
+    if (!result) return;
+    const rows = songs.map((s, i) => ({ s, i, k: R.bestKeyShift(s.low, s.high, result.comfortLow, result.comfortHigh) }))
+      .sort((a, b) => a.k.over - b.k.over || Math.abs(a.k.shift) - Math.abs(b.k.shift));
+    $('songTable').hidden = rows.length === 0;
+    $('songBody').innerHTML = rows.map(({ s, i, k }) =>
+      '<tr><td>' + esc(s.name) + '</td><td>' + fmt(s.low) + '〜' + fmt(s.high) + '</td><td>' + keyText(k) +
+      '</td><td><button class="small secondary" data-del="' + i + '">削除</button></td></tr>').join('');
+  }
+
+  // ---- 結果の表示 ----
+  const pos = (m) => (Math.min(Math.max(m, SCALE_MIN), SCALE_MAX) - SCALE_MIN) / (SCALE_MAX - SCALE_MIN) * 100;
+
+  function render() {
+    if (!result) return;
+    const r = result;
+    $('resultSec').hidden = $('songSec').hidden = $('refSec').hidden = false;
+    $('rLow').textContent = fmt(r.low); $('rLowI').textContent = fmtI(r.low);
+    $('rHigh').textContent = fmt(r.high); $('rHighI').textContent = fmtI(r.high);
+    $('rComfort').textContent = fmt(r.comfortLow) + '〜' + fmt(r.comfortHigh);
+    $('rComfortI').textContent = fmtI(r.comfortLow) + '〜' + fmtI(r.comfortHigh);
+    const bar = (el, a, b) => { el.style.left = pos(a) + '%'; el.style.width = Math.max(pos(b) - pos(a), 1) + '%'; };
+    bar($('barFull'), r.low, r.high);
+    bar($('barComfort'), r.comfortLow, r.comfortHigh);
+    $('scale').innerHTML = [36, 48, 60, 72, 84].map((m) => '<span style="left:' + pos(m) + '%">' + fmtI(m) + '</span>').join('');
+    $('summary').innerHTML = 'あなたが楽に出せるのは <b>' + fmt(r.comfortLow) + '〜' + fmt(r.comfortHigh) + '</b> です。' +
+      'メロディの最高音が <b>' + fmt(r.comfortHigh) + '</b> くらいまでの曲なら原曲キーで歌いやすく、' +
+      'それより高い曲はキーを下げると楽になります。';
+    renderRefs();
+    renderSongs();
+  }
+
+  // 結果に近いタイプ: 楽な上限が hiA(A4) 以上なら高音向け、楽な幅が1オクターブ未満なら音域狭め、楽な上限が mid2E(E4) 以下なら低め
+  function matchedTypes(r) {
+    const t = [];
+    if (r.comfortHigh >= 69) t.push('high');
+    if (r.comfortHigh - r.comfortLow < 12) t.push('narrow');
+    if (r.comfortHigh <= 64) t.push('low');
+    return t;
+  }
+
+  function renderRefs() {
+    const hits = matchedTypes(result);
+    $('refList').innerHTML = REFERENCE.map((c) =>
+      '<div class="cat' + (hits.includes(c.id) ? ' hit' : '') + '"><h3>' + esc(c.title) +
+      (hits.includes(c.id) ? '<span class="tag">目安</span>' : '') + '</h3>' +
+      (c.note ? '<div class="hint">' + esc(c.note) + '</div>' : '') +
+      '<ul>' + c.songs.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ul>' +
+      '<div class="hint">出典: <a href="' + c.src + '" target="_blank" rel="noopener">' + esc(new URL(c.src).hostname) + '</a></div></div>').join('');
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
